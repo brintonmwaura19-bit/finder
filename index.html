@@ -2,95 +2,437 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>FINDER | Connect</title>
-<style>
-*{box-sizing:border-box}
-body{
- margin:0;background:#10091b;color:white;
- font-family:Arial,sans-serif;
- min-height:100vh;display:grid;place-items:center;
-}
-.container{
- width:90%;max-width:850px;text-align:center;
- padding:35px 20px;
-}
-.logo{font-size:38px;font-weight:900;letter-spacing:5px;color:#b783ff}
-h1{font-size:42px;margin-top:45px}
-p{color:#b9a9ca;line-height:1.6}
-.panel{
- background:#211530;border:1px solid #45305c;
- border-radius:20px;padding:30px;margin-top:35px;
-}
-.buttons{display:flex;gap:15px;justify-content:center;flex-wrap:wrap}
-button{
- padding:15px 25px;border:0;border-radius:10px;
- background:#934cff;color:white;font-weight:bold;
- cursor:pointer;font-size:15px;
-}
-button.secondary{background:#38264b}
-button:hover{opacity:.85}
-video{
- width:100%;max-height:350px;background:#08050d;
- border-radius:14px;margin-top:20px;
-}
-#preview{display:none}
-#status{margin-top:20px;color:#c9aaff}
-.small{font-size:12px}
-</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FINDER | Private Calls</title>
+
+  <script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
+
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #100b20;
+      color: white;
+      min-height: 100vh;
+      text-align: center;
+    }
+
+    header {
+      padding: 25px;
+      background: #1c1235;
+      font-size: 28px;
+      font-weight: bold;
+      letter-spacing: 4px;
+    }
+
+    main {
+      width: 92%;
+      max-width: 750px;
+      margin: 35px auto;
+    }
+
+    .panel {
+      background: #211638;
+      padding: 22px;
+      border-radius: 16px;
+      margin-bottom: 20px;
+    }
+
+    button, input {
+      padding: 13px;
+      border: 0;
+      border-radius: 9px;
+      margin: 6px;
+      font-size: 15px;
+    }
+
+    button {
+      background: #8955ed;
+      color: white;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      opacity: .45;
+      cursor: not-allowed;
+    }
+
+    input {
+      background: #34264b;
+      color: white;
+      width: 210px;
+    }
+
+    .videos {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    video {
+      width: 100%;
+      background: black;
+      border-radius: 12px;
+      aspect-ratio: 4 / 3;
+    }
+
+    #status {
+      color: #cbb6ff;
+      margin: 15px;
+      min-height: 22px;
+    }
+
+    #roomCode {
+      font-size: 22px;
+      color: #c7a7ff;
+      font-weight: bold;
+      word-break: break-all;
+    }
+
+    .note {
+      color: #c4b9d5;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    @media(max-width: 500px) {
+      .videos { grid-template-columns: 1fr; }
+    }
+  </style>
 </head>
+
 <body>
-<div class="container">
- <div class="logo">FINDER</div>
- <h1>Meet. Connect. Discover.</h1>
- <p>A simple platform for audio and video conversations
- with people you know and trust.</p>
+  <header>FINDER</header>
 
- <div class="panel">
-  <h2>Start connecting</h2>
-  <p>Choose your preferred calling mode.</p>
-  <div class="buttons">
-   <button onclick="startCall('video')">Video preview</button>
-   <button class="secondary" onclick="startCall('audio')">Audio preview</button>
-  </div>
-  <video id="preview" autoplay playsinline muted></video>
-  <p id="status">Your camera and microphone are currently off.</p>
-  <button class="secondary" onclick="stopCall()">End preview</button>
- </div>
- <p class="small">FINDER © 2026 | Privacy matters.</p>
-</div>
+  <main>
+    <div class="panel">
+      <h2>Private calling</h2>
+      <p class="note">
+        Create a private room and share its code with someone you know.
+        Only two people can join a room.
+      </p>
+
+      <button id="mediaBtn">Enable camera and microphone</button>
+
+      <div id="status">Connecting to FINDER server...</div>
+    </div>
+
+    <div class="panel">
+      <h3>Create a private room</h3>
+      <button id="createBtn" disabled>Create room</button>
+
+      <p>Your room code:</p>
+      <div id="roomCode">Not created</div>
+      <button id="copyBtn" disabled>Copy room code</button>
+    </div>
+
+    <div class="panel">
+      <h3>Join a private room</h3>
+      <input id="codeInput" maxlength="8" placeholder="Enter 8-character code">
+      <button id="joinBtn" disabled>Join room</button>
+    </div>
+
+    <div class="panel">
+      <h3>Your call</h3>
+
+      <div class="videos">
+        <div>
+          <p>Your camera</p>
+          <video id="localVideo" autoplay muted playsinline></video>
+        </div>
+
+        <div>
+          <p>Other participant</p>
+          <video id="remoteVideo" autoplay playsinline></video>
+        </div>
+      </div>
+
+      <button id="leaveBtn" disabled>Leave call</button>
+    </div>
+
+    <p class="note">
+      Share your room code only with someone you trust.
+      You can leave a call at any time.
+    </p>
+  </main>
+
 <script>
-let stream;
+  const SERVER = "https://finder-ok0k.onrender.com";
 
-async function startCall(mode){
- try{
-  stopCall();
-  stream=await navigator.mediaDevices.getUserMedia({
-   video:mode==='video',
-   audio:true
+  const socket = io(SERVER);
+
+  const statusText = document.getElementById("status");
+  const mediaBtn = document.getElementById("mediaBtn");
+  const createBtn = document.getElementById("createBtn");
+  const joinBtn = document.getElementById("joinBtn");
+  const leaveBtn = document.getElementById("leaveBtn");
+  const copyBtn = document.getElementById("copyBtn");
+  const codeInput = document.getElementById("codeInput");
+  const roomCode = document.getElementById("roomCode");
+  const localVideo = document.getElementById("localVideo");
+  const remoteVideo = document.getElementById("remoteVideo");
+
+  let localStream = null;
+  let peerConnection = null;
+  let currentRoom = null;
+  let candidateQueue = [];
+
+  function status(message) {
+    statusText.textContent = message;
+  }
+
+  socket.on("connect", () => {
+    status("Connected to FINDER server.");
   });
-  const video=document.getElementById('preview');
-  video.srcObject=stream;
-  video.style.display=mode==='video'?'block':'none';
-  document.getElementById('status').textContent=
-   mode==='video'?'Camera and microphone enabled locally.':
-   'Microphone enabled locally.';
- }catch(error){
-  document.getElementById('status').textContent=
-   'Permission denied or device unavailable.';
- }
-}
 
-function stopCall(){
- if(stream){
-  stream.getTracks().forEach(track=>track.stop());
-  stream=null;
- }
- document.getElementById('preview').srcObject=null;
- document.getElementById('preview').style.display='none';
- document.getElementById('status').textContent='Preview stopped.';
-}
+  socket.on("connect_error", () => {
+    status("Cannot connect to server. Please refresh and try again.");
+  });
+
+  socket.on("disconnect", () => {
+    status("Server disconnected. Please reconnect.");
+  });
+
+  function updateButtons() {
+    const ready = socket.connected && !!localStream;
+    createBtn.disabled = !ready || !!currentRoom;
+    joinBtn.disabled = !ready || !!currentRoom;
+    leaveBtn.disabled = !currentRoom;
+  }
+
+  socket.on("connect", updateButtons);
+
+  mediaBtn.addEventListener("click", async () => {
+    try {
+      localStream = await navigator.mediaDevices.getUserMedia({
+        video: true,
+        audio: true
+      });
+
+      localVideo.srcObject = localStream;
+      mediaBtn.disabled = true;
+      status("Camera and microphone ready. Create or join a private room.");
+      updateButtons();
+    } catch (error) {
+      status("Camera or microphone permission was denied or unavailable.");
+    }
+  });
+
+  function makePeerConnection() {
+    if (peerConnection) return peerConnection;
+
+    peerConnection = new RTCPeerConnection({
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" }
+      ]
+    });
+
+    localStream.getTracks().forEach(track => {
+      peerConnection.addTrack(track, localStream);
+    });
+
+    peerConnection.ontrack = event => {
+      remoteVideo.srcObject = event.streams[0];
+      status("Call connected.");
+    };
+
+    peerConnection.onicecandidate = event => {
+      if (event.candidate && currentRoom) {
+        socket.emit("ice-candidate", {
+          roomId: currentRoom,
+          payload: event.candidate
+        });
+      }
+    };
+
+    peerConnection.onconnectionstatechange = () => {
+      if (!peerConnection) return;
+
+      if (peerConnection.connectionState === "connected") {
+        status("Call connected.");
+      } else if (peerConnection.connectionState === "failed") {
+        status("Connection failed. Try again.");
+      }
+    };
+
+    return peerConnection;
+  }
+
+  async function createOffer() {
+    if (!currentRoom || !localStream) return;
+
+    const pc = makePeerConnection();
+    const offer = await pc.createOffer();
+
+    await pc.setLocalDescription(offer);
+
+    socket.emit("offer", {
+      roomId: currentRoom,
+      payload: offer
+    });
+
+    status("Calling the other participant...");
+  }
+
+  createBtn.addEventListener("click", () => {
+    socket.emit("create-room", result => {
+      if (!result || !result.success) {
+        status("Could not create room.");
+        return;
+      }
+
+      currentRoom = result.roomId;
+      roomCode.textContent = currentRoom;
+      copyBtn.disabled = false;
+      updateButtons();
+
+      status("Room created. Share the code with someone you know.");
+    });
+  });
+
+  joinBtn.addEventListener("click", () => {
+    const code = codeInput.value.trim().toLowerCase();
+
+    if (!/^[a-f0-9]{8}$/.test(code)) {
+      status("Enter a valid 8-character room code.");
+      return;
+    }
+
+    socket.emit("join-room", code, result => {
+      if (!result || !result.success) {
+        status(result?.error || "Could not join room.");
+        return;
+      }
+
+      currentRoom = result.roomId;
+      roomCode.textContent = currentRoom;
+      updateButtons();
+
+      status("Joined room. Waiting for the other participant...");
+    });
+  });
+
+  copyBtn.addEventListener("click", async () => {
+    if (!currentRoom) return;
+
+    try {
+      await navigator.clipboard.writeText(currentRoom);
+      status("Room code copied.");
+    } catch {
+      status("Copy unavailable. Select and copy the code manually.");
+    }
+  });
+
+  socket.on("peer-joined", async () => {
+    try {
+      await createOffer();
+    } catch (error) {
+      status("Could not start the call. Please try again.");
+    }
+  });
+
+  socket.on("offer", async offer => {
+    try {
+      const pc = makePeerConnection();
+
+      await pc.setRemoteDescription(
+        new RTCSessionDescription(offer)
+      );
+
+      for (const candidate of candidateQueue) {
+        await pc.addIceCandidate(candidate);
+      }
+      candidateQueue = [];
+
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+
+      socket.emit("answer", {
+        roomId: currentRoom,
+        payload: answer
+      });
+
+      status("Connecting call...");
+    } catch (error) {
+      status("Could not answer the call.");
+    }
+  });
+
+  socket.on("answer", async answer => {
+    try {
+      if (peerConnection) {
+        await peerConnection.setRemoteDescription(
+          new RTCSessionDescription(answer)
+        );
+
+        for (const candidate of candidateQueue) {
+          await peerConnection.addIceCandidate(candidate);
+        }
+        candidateQueue = [];
+      }
+    } catch (error) {
+      status("Could not complete connection.");
+    }
+  });
+
+  socket.on("ice-candidate", async candidate => {
+    try {
+      if (!peerConnection || !peerConnection.remoteDescription) {
+        candidateQueue.push(new RTCIceCandidate(candidate));
+      } else {
+        await peerConnection.addIceCandidate(
+          new RTCIceCandidate(candidate)
+        );
+      }
+    } catch (error) {
+      console.error("ICE candidate error:", error);
+    }
+  });
+
+  function leaveCall() {
+    if (currentRoom) {
+      socket.emit("leave-room", currentRoom);
+    }
+
+    if (peerConnection) {
+      peerConnection.close();
+      peerConnection = null;
+    }
+
+    currentRoom = null;
+    candidateQueue = [];
+    remoteVideo.srcObject = null;
+    roomCode.textContent = "Not created";
+    copyBtn.disabled = true;
+
+    if (localStream) {
+      localStream.getTracks().forEach(track => track.stop());
+      localStream = null;
+    }
+
+    localVideo.srcObject = null;
+    mediaBtn.disabled = false;
+
+    status("You left the room.");
+    updateButtons();
+  }
+
+  leaveBtn.addEventListener("click", leaveCall);
+
+  socket.on("peer-left", () => {
+    if (peerConnection) {
+      peerConnection.close();
+      peerConnection = null;
+    }
+
+    remoteVideo.srcObject = null;
+    status("The other participant left the room.");
+  });
+
+  updateButtons();
 </script>
 </body>
 </html>
